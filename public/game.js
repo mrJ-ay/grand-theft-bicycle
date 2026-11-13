@@ -179,7 +179,7 @@ async function startOneidLogin() {
 
   sessionStorage.setItem(PKCE_KEY, JSON.stringify({ verifier, state: stateVal }));
 
-  const oneid = 'https://oneid-icvq.onrender.com';
+  const oneid = 'https://oneid-ruddy.vercel.app';
   const loginUrl = `${oneid}/login.html?` + new URLSearchParams({
     client_id: 'grandtheftbicycle',
     redirect_uri: redirectUri(),
@@ -215,7 +215,7 @@ async function handleOauthCallback() {
   }
 
   try {
-    const res = await fetch('https://oneid-icvq.onrender.com/api/oauth/token', {
+    const res = await fetch('https://oneid-ruddy.vercel.app/api/oauth/token', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
