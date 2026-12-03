@@ -521,7 +521,8 @@
       const shadow = new THREE.Mesh(this.geo.blobShadow, this.getMat(0x000000, { basic: true, opacity: 0.45 }));
       shadow.position.set(0, 0.45, 0);
 
-      group.add(carGroup, copGroup, shadow);
+      group.add(copGroup, shadow);
+      this.scene.add(carGroup);
       group.userData = { carGroup, copGroup, lightRed, lightBlue, leftLeg, rightLeg };
       return group;
     }
@@ -601,13 +602,28 @@
         mesh.rotation.y = -cop.angle;
 
         const isCarMode = cop.isCar && !cop.onFoot;
-        mesh.userData.carGroup.visible = isCarMode;
-        mesh.userData.copGroup.visible = !isCarMode;
+        const carGroup = mesh.userData.carGroup;
 
         if (isCarMode) {
+          carGroup.visible = true;
+          carGroup.position.set(cop.x, 0, cop.y);
+          carGroup.rotation.y = -cop.angle;
+          mesh.userData.copGroup.visible = false;
           mesh.userData.lightRed.visible = state.wantedLevel > 0 ? flash : true;
           mesh.userData.lightBlue.visible = state.wantedLevel > 0 ? !flash : true;
         } else {
+          // If dismounted from car, keep the parked patrol car visible at dismount spot
+          if (cop.onFoot && cop.parkedVehicle && cop.parkedVehicle.isCar) {
+            carGroup.visible = true;
+            carGroup.position.set(cop.parkedVehicle.x, 0, cop.parkedVehicle.y);
+            carGroup.rotation.y = -cop.parkedVehicle.angle;
+            mesh.userData.lightRed.visible = flash;
+            mesh.userData.lightBlue.visible = !flash;
+          } else {
+            carGroup.visible = false;
+          }
+
+          mesh.userData.copGroup.visible = true;
           const swing = Math.sin(nowSec * 12) * 0.5;
           mesh.userData.leftLeg.rotation.z = swing;
           mesh.userData.rightLeg.rotation.z = -swing;
@@ -617,6 +633,7 @@
       for (const [cop, mesh] of this.policeMeshes.entries()) {
         if (!activeSet.has(cop)) {
           this.scene.remove(mesh);
+          if (mesh.userData.carGroup) this.scene.remove(mesh.userData.carGroup);
           this.policeMeshes.delete(cop);
         }
       }

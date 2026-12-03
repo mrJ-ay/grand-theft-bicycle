@@ -828,15 +828,16 @@ class Police {
       const inAlley = isInAlley(state.player.x, state.player.y);
       const playerOnBike = !!state.player.currentBike;
 
-      // 경찰 하차 조건:
+      // 경찰 하차 및 제동 조건:
       // 1) 순찰차인데 플레이어가 좁은 골목길(차량 진입 불가 구역)로 도망쳤을 때
-      // 2) 플레이어가 자전거에서 내려 맨몸으로 도주 중이고 경찰과 가까울 때 (distToPlayer < 75)
-      // 3) 순찰차가 충돌 등으로 거의 멈췄고 플레이어가 바로 코앞일 때 (distToPlayer < 45 && this.speed < 1.5)
-      // * 도로를 자전거 타고 달리는 플레이어에게는 차에서 내리지 않고 순찰차로 추격합니다!
+      // 2) 플레이어가 맨몸이거나 자전거 속도가 느릴 때(< 3.5) 가까이 오면 감속 후 하차!
+      // 3) 순찰차가 충돌 등으로 거의 멈췄고 플레이어가 근처일 때
+      const playerSlowOrFoot = !playerOnBike || Math.abs(state.player.speed) < 3.5;
       if (!this.onFoot) {
-        const shouldDismount = (this.isCar && inAlley) ||
-          (!playerOnBike && distToPlayer < 75) ||
-          (this.isCar && distToPlayer < 45 && this.speed < 1.5);
+        const shouldDismount =
+          (this.isCar && inAlley && distToPlayer < 240) ||
+          (playerSlowOrFoot && distToPlayer < 95) ||
+          (this.isCar && distToPlayer < 120 && this.speed < 1.5);
         if (shouldDismount) {
           this.dismountVehicle();
         }
@@ -866,9 +867,15 @@ class Police {
         // 차량/자전거 주행 모드
         this.angle += Math.max(-0.065, Math.min(0.065, diff));
         const maxSpeed = this.isCar ? 6.5 + state.wantedLevel * 0.45 : 5.4;
-        this.speed = Math.min(maxSpeed, this.speed + 0.2);
 
-        if (distToPlayer < (this.isCar ? 34 : 20)) {
+        // 맨몸/저속 플레이어 근처에서는 꼬라박지 않고 브레이크 밟으며 하차 준비
+        if (this.isCar && playerSlowOrFoot && distToPlayer < 155) {
+          this.speed = Math.max(0.8, this.speed * 0.84);
+        } else {
+          this.speed = Math.min(maxSpeed, this.speed + 0.2);
+        }
+
+        if (distToPlayer < (this.isCar ? 34 : 20) && this.speed > 3.0) {
           if (state.player.currentBike) {
             triggerDismount('순찰차에 들이받혀 자전거에서 튕겨져 나갔습니다!');
             window.soundEngine.playCrash();
