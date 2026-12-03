@@ -29,6 +29,9 @@
       this.chopShopBeacon = null;
       this.chopShopRing = null;
       this.playerMesh = null;
+      this.pedalPhase = 0;
+      this.prevPlayerAngle = null;
+      this.bikeLean = 0;
 
       // Shared geometries & materials cache
       this.geo = {};
@@ -83,6 +86,7 @@
     initSharedAssets() {
       this.geo.wheel = new THREE.CylinderGeometry(7, 7, 2.5, 12);
       this.geo.wheel.rotateX(Math.PI / 2);
+      this.geo.spoke = new THREE.BoxGeometry(11.5, 1.4, 2.8);
 
       this.geo.bikeFrame = new THREE.BoxGeometry(22, 3, 2.5);
       this.geo.bikeSeatPost = new THREE.BoxGeometry(2.5, 9, 2.5);
@@ -366,10 +370,18 @@
       const group = new THREE.Group();
 
       const wheelMat = this.getMat(0x111111);
+      const spokeMat = this.getMat(0xd1d5db);
+
       const backWheel = new THREE.Mesh(this.geo.wheel, wheelMat);
       backWheel.position.set(-11, 7, 0);
+      backWheel.add(new THREE.Mesh(this.geo.spoke, spokeMat));
+
+      const handleGroup = new THREE.Group();
+      handleGroup.position.set(10, 0, 0);
+
       const frontWheel = new THREE.Mesh(this.geo.wheel, wheelMat);
-      frontWheel.position.set(11, 7, 0);
+      frontWheel.position.set(1, 7, 0);
+      frontWheel.add(new THREE.Mesh(this.geo.spoke, spokeMat));
 
       const frameMat = this.getMat(stats.color);
       const frame = new THREE.Mesh(this.geo.bikeFrame, frameMat);
@@ -380,12 +392,14 @@
 
       const accentMat = this.getMat(stats.accentColor);
       const stem = new THREE.Mesh(this.geo.bikeStem, accentMat);
-      stem.position.set(9, 16, 0);
+      stem.position.set(-1, 16, 0);
       const handlebar = new THREE.Mesh(this.geo.bikeHandlebar, accentMat);
-      handlebar.position.set(9, 21, 0);
+      handlebar.position.set(-1, 21, 0);
 
-      group.add(backWheel, frontWheel, frame, seatPost, stem, handlebar);
+      handleGroup.add(frontWheel, stem, handlebar);
+      group.add(backWheel, frame, seatPost, handleGroup);
       group.userData.wheels = [backWheel, frontWheel];
+      group.userData.handleGroup = handleGroup;
 
       if (stats.hasDeliveryBox) {
         const box = new THREE.Mesh(this.geo.deliveryBox, this.getMat(0x26c6da));
@@ -611,6 +625,16 @@
     syncPlayer(player, nowSec) {
       if (!player || !this.playerMesh) return;
 
+      // Compute turn rate for bike lean & handlebar steering
+      let angleDelta = 0;
+      if (this.prevPlayerAngle !== null) {
+        angleDelta = player.angle - this.prevPlayerAngle;
+        while (angleDelta > Math.PI) angleDelta -= Math.PI * 2;
+        while (angleDelta < -Math.PI) angleDelta += Math.PI * 2;
+      }
+      this.prevPlayerAngle = player.angle;
+
+      this.playerMesh.rotation.order = 'YXZ';
       this.playerMesh.position.set(player.x, 0, player.y);
       this.playerMesh.rotation.y = -player.angle;
 
@@ -624,24 +648,48 @@
           ud.mountedBikeType = bike.typeKey;
           this.playerMesh.add(ud.mountedBikeGroup);
         }
-        // Sit rider slightly higher & leaned forward
-        ud.head.position.y = 31;
-        ud.torso.position.y = 22;
-        ud.leftArm.position.set(5, 22, -5.5);
-        ud.rightArm.position.set(5, 22, 5.5);
-        ud.leftArm.rotation.z = -0.85;
-        ud.rightArm.rotation.z = -0.85;
 
-        const pedalSwing = Math.sin(nowSec * (4 + Math.abs(player.speed) * 2.2)) * 0.6;
-        ud.leftLeg.position.set(0, 13, -2.8);
-        ud.rightLeg.position.set(0, 13, 2.8);
-        ud.leftLeg.rotation.z = pedalSwing;
-        ud.rightLeg.rotation.z = -pedalSwing;
+        // Advance pedal phase only when moving
+        const speedAbs = Math.abs(player.speed);
+        if (speedAbs > 0.08) {
+          this.pedalPhase += player.speed * 0.28;
+        }
 
-        // Spin wheels
+        // Lean bike & rider into turns + subtle pedaling sway
+        const targetLean = Math.max(-0.32, Math.min(0.32, angleDelta * 4.5));
+        this.bikeLean += (targetLean - this.bikeLean) * 0.22;
+        const pedalSway = speedAbs > 0.5 ? Math.sin(this.pedalPhase) * Math.min(0.08, speedAbs * 0.008) : 0;
+        this.playerMesh.rotation.x = this.bikeLean + pedalSway;
+
+        // Steer front handlebar & front wheel
+        if (ud.mountedBikeGroup.userData.handleGroup) {
+          const targetSteer = Math.max(-0.45, Math.min(0.45, -angleDelta * 6.0));
+          ud.mountedBikeGroup.userData.handleGroup.rotation.y = targetSteer;
+        }
+
+        // Rider crouched forward posture + subtle bob
+        const bob = speedAbs > 0.5 ? Math.abs(Math.sin(this.pedalPhase)) * 1.1 : 0;
+        ud.head.position.set(3.2, 29.5 + bob, 0);
+        ud.torso.position.set(1.2, 21 + bob, 0);
+        ud.torso.rotation.z = -0.36;
+
+        ud.leftArm.position.set(5.5, 21.5 + bob, -5.5);
+        ud.rightArm.position.set(5.5, 21.5 + bob, 5.5);
+        ud.leftArm.rotation.z = -1.05;
+        ud.rightArm.rotation.z = -1.05;
+
+        // Circular pedaling leg motion (opposite phases for left & right)
+        const lPhase = this.pedalPhase;
+        const rPhase = this.pedalPhase + Math.PI;
+        ud.leftLeg.position.set(Math.cos(lPhase) * 3.2, 12.2 + Math.sin(lPhase) * 3.0, -3.2);
+        ud.rightLeg.position.set(Math.cos(rPhase) * 3.2, 12.2 + Math.sin(rPhase) * 3.0, 3.2);
+        ud.leftLeg.rotation.z = -0.25 + Math.cos(lPhase) * 0.55;
+        ud.rightLeg.rotation.z = -0.25 + Math.cos(rPhase) * 0.55;
+
+        // Spin wheels (visible via spoke bars)
         if (ud.mountedBikeGroup.userData.wheels) {
           ud.mountedBikeGroup.userData.wheels.forEach(w => {
-            w.rotation.z -= player.speed * 0.12;
+            w.rotation.z -= player.speed * 0.14;
           });
         }
       } else {
@@ -650,8 +698,12 @@
           ud.mountedBikeGroup = null;
           ud.mountedBikeType = null;
         }
-        ud.head.position.y = 26;
-        ud.torso.position.y = 17;
+        this.bikeLean *= 0.8;
+        this.playerMesh.rotation.x = 0;
+
+        ud.head.position.set(0, 26, 0);
+        ud.torso.position.set(0, 17, 0);
+        ud.torso.rotation.z = 0;
         ud.leftArm.position.set(0, 16, -6.5);
         ud.rightArm.position.set(0, 16, 6.5);
 
