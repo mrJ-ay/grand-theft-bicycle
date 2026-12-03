@@ -8,7 +8,9 @@
  */
 
 const canvas = document.getElementById('gameCanvas');
-const ctx = canvas.getContext('2d');
+const use3D = typeof THREE !== 'undefined' && typeof window.Renderer3D !== 'undefined';
+const renderer3d = use3D ? new window.Renderer3D(canvas) : null;
+const ctx = use3D ? null : canvas.getContext('2d');
 const minimapCanvas = document.getElementById('minimapCanvas');
 const minimapCtx = minimapCanvas.getContext('2d');
 
@@ -1637,6 +1639,12 @@ function drawMinimap() {
 
 // Render Loop
 function render() {
+  if (renderer3d && renderer3d.initialized) {
+    renderer3d.render(state);
+    drawMinimap();
+    return;
+  }
+
   ctx.clearRect(0, 0, canvas.width, canvas.height);
 
   state.camX = state.player.x - canvas.width / 2;
@@ -1774,8 +1782,12 @@ function gameLoop(now) {
 
 // Resize Handling
 function resizeCanvas() {
-  canvas.width = window.innerWidth;
-  canvas.height = window.innerHeight;
+  if (renderer3d && renderer3d.initialized) {
+    renderer3d.resize(window.innerWidth, window.innerHeight);
+  } else {
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+  }
 }
 window.addEventListener('resize', resizeCanvas);
 
@@ -1989,9 +2001,14 @@ function startGame() {
 }
 
 // Initial Setup
-resizeCanvas();
 initAuthAndBalance();
 initMap();
+
+if (renderer3d) {
+  renderer3d.init(WORLD_WIDTH, WORLD_HEIGHT);
+  renderer3d.buildWorld(state, FIXED_SPAWNS);
+}
+resizeCanvas();
 
 // 고정 시작 스폰: 신림동 비밀 은신처 (1200, 1200)
 state.player = new Player(FIXED_SPAWNS.START_SAFEHOUSE.x, FIXED_SPAWNS.START_SAFEHOUSE.y);
