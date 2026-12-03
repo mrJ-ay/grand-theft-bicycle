@@ -666,47 +666,46 @@
           this.playerMesh.add(ud.mountedBikeGroup);
         }
 
-        // Advance pedal phase only when moving
+        // Advance pedal phase smoothly when moving (avoid aliasing/strobing at high speed)
         const speedAbs = Math.abs(player.speed);
         if (speedAbs > 0.08) {
-          this.pedalPhase += player.speed * 0.28;
+          this.pedalPhase += Math.max(-0.2, Math.min(0.2, player.speed * 0.032));
         }
 
-        // Lean bike & rider into turns + subtle pedaling sway
-        const targetLean = Math.max(-0.32, Math.min(0.32, angleDelta * 4.5));
-        this.bikeLean += (targetLean - this.bikeLean) * 0.22;
-        const pedalSway = speedAbs > 0.5 ? Math.sin(this.pedalPhase) * Math.min(0.08, speedAbs * 0.008) : 0;
-        this.playerMesh.rotation.x = this.bikeLean + pedalSway;
+        // Smoothly lean bike & rider into turns (no oscillating sway)
+        const targetLean = Math.max(-0.28, Math.min(0.28, angleDelta * 3.5));
+        this.bikeLean += (targetLean - this.bikeLean) * 0.14;
+        this.playerMesh.rotation.x = this.bikeLean;
 
-        // Steer front handlebar & front wheel
+        // Smoothly steer front handlebar & front wheel
         if (ud.mountedBikeGroup.userData.handleGroup) {
-          const targetSteer = Math.max(-0.45, Math.min(0.45, -angleDelta * 6.0));
-          ud.mountedBikeGroup.userData.handleGroup.rotation.y = targetSteer;
+          const targetSteer = Math.max(-0.4, Math.min(0.4, -angleDelta * 4.5));
+          ud.mountedBikeGroup.userData.handleGroup.rotation.y +=
+            (targetSteer - ud.mountedBikeGroup.userData.handleGroup.rotation.y) * 0.25;
         }
 
-        // Rider crouched forward posture + subtle bob
-        const bob = speedAbs > 0.5 ? Math.abs(Math.sin(this.pedalPhase)) * 1.1 : 0;
-        ud.head.position.set(3.2, 29.5 + bob, 0);
-        ud.torso.position.set(1.2, 21 + bob, 0);
+        // Rider crouched forward posture (steady, no jitter)
+        ud.head.position.set(3.2, 29.5, 0);
+        ud.torso.position.set(1.2, 21, 0);
         ud.torso.rotation.z = -0.36;
 
-        ud.leftArm.position.set(5.5, 21.5 + bob, -5.5);
-        ud.rightArm.position.set(5.5, 21.5 + bob, 5.5);
+        ud.leftArm.position.set(5.5, 21.5, -5.5);
+        ud.rightArm.position.set(5.5, 21.5, 5.5);
         ud.leftArm.rotation.z = -1.05;
         ud.rightArm.rotation.z = -1.05;
 
         // Circular pedaling leg motion (opposite phases for left & right)
         const lPhase = this.pedalPhase;
         const rPhase = this.pedalPhase + Math.PI;
-        ud.leftLeg.position.set(Math.cos(lPhase) * 3.2, 12.2 + Math.sin(lPhase) * 3.0, -3.2);
-        ud.rightLeg.position.set(Math.cos(rPhase) * 3.2, 12.2 + Math.sin(rPhase) * 3.0, 3.2);
-        ud.leftLeg.rotation.z = -0.25 + Math.cos(lPhase) * 0.55;
-        ud.rightLeg.rotation.z = -0.25 + Math.cos(rPhase) * 0.55;
+        ud.leftLeg.position.set(Math.cos(lPhase) * 3.0, 12.2 + Math.sin(lPhase) * 2.8, -3.2);
+        ud.rightLeg.position.set(Math.cos(rPhase) * 3.0, 12.2 + Math.sin(rPhase) * 2.8, 3.2);
+        ud.leftLeg.rotation.z = -0.25 + Math.cos(lPhase) * 0.45;
+        ud.rightLeg.rotation.z = -0.25 + Math.cos(rPhase) * 0.45;
 
         // Spin wheels (visible via spoke bars)
         if (ud.mountedBikeGroup.userData.wheels) {
           ud.mountedBikeGroup.userData.wheels.forEach(w => {
-            w.rotation.z -= player.speed * 0.14;
+            w.rotation.z -= Math.max(-0.35, Math.min(0.35, player.speed * 0.05));
           });
         }
       } else {
@@ -772,7 +771,7 @@
 
       // Smoothly return camYawOffset toward 0 when player is moving & not dragging mouse
       if (!this.isDragging && Math.abs(player.speed) > 0.4) {
-        this.camYawOffset *= 0.96;
+        this.camYawOffset *= 0.94;
       }
 
       const targetYaw = player.angle + this.camYawOffset;
@@ -784,8 +783,8 @@
       const desiredZ = player.y - Math.sin(targetYaw) * horizDist;
       const desiredY = Math.max(18, height);
 
-      const desiredLookX = player.x + Math.cos(player.angle) * 28;
-      const desiredLookZ = player.y + Math.sin(player.angle) * 28;
+      const desiredLookX = player.x + Math.cos(player.angle) * 20;
+      const desiredLookZ = player.y + Math.sin(player.angle) * 20;
       const desiredLookY = 20;
 
       if (!this.camReady) {
@@ -793,8 +792,13 @@
         this.currentLookAt.set(desiredLookX, desiredLookY, desiredLookZ);
         this.camReady = true;
       } else {
-        this.currentCamPos.lerp(new THREE.Vector3(desiredX, desiredY, desiredZ), 0.14);
-        this.currentLookAt.lerp(new THREE.Vector3(desiredLookX, desiredLookY, desiredLookZ), 0.2);
+        this.currentCamPos.x += (desiredX - this.currentCamPos.x) * 0.22;
+        this.currentCamPos.y += (desiredY - this.currentCamPos.y) * 0.22;
+        this.currentCamPos.z += (desiredZ - this.currentCamPos.z) * 0.22;
+
+        this.currentLookAt.x += (desiredLookX - this.currentLookAt.x) * 0.35;
+        this.currentLookAt.y += (desiredLookY - this.currentLookAt.y) * 0.35;
+        this.currentLookAt.z += (desiredLookZ - this.currentLookAt.z) * 0.35;
       }
 
       this.camera.position.copy(this.currentCamPos);
