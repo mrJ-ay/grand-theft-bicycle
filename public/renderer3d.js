@@ -25,6 +25,7 @@
       this.bikeMeshes = new Map();
       this.pedMeshes = new Map();
       this.policeMeshes = new Map();
+      this.remotePlayerMeshes = new Map();
       this.particleMeshes = [];
       this.chopShopBeacon = null;
       this.chopShopRing = null;
@@ -803,6 +804,133 @@
       this.camera.lookAt(this.currentLookAt);
     }
 
+    createRemotePlayerMesh(rp) {
+      const group = new THREE.Group();
+
+      const skinMat = this.getMat(0xffccbc);
+      const hoodieMat = this.getMat(0x00e5ff);
+      const pantsMat = this.getMat(0x263238);
+
+      const head = new THREE.Mesh(this.geo.head, skinMat);
+      head.position.set(0, 26, 0);
+
+      const torso = new THREE.Mesh(this.geo.torso, hoodieMat);
+      torso.position.set(0, 17, 0);
+
+      const leftArm = new THREE.Mesh(this.geo.limb, hoodieMat);
+      leftArm.position.set(0, 16, -6.5);
+      const rightArm = new THREE.Mesh(this.geo.limb, hoodieMat);
+      rightArm.position.set(0, 16, 6.5);
+
+      const leftLeg = new THREE.Mesh(this.geo.limb, pantsMat);
+      leftLeg.position.set(0, 7, -2.5);
+      const rightLeg = new THREE.Mesh(this.geo.limb, pantsMat);
+      rightLeg.position.set(0, 7, 2.5);
+
+      const shadow = new THREE.Mesh(this.geo.blobShadow, this.getMat(0x000000, { basic: true, opacity: 0.4 }));
+      shadow.position.set(0, 0.45, 0);
+
+      const nameSprite = this.createTextSprite(rp.name || '유저', 'rgba(0, 30, 50, 0.8)', '#00e5ff');
+      nameSprite.scale.set(70, 14, 1);
+      nameSprite.position.set(0, 44, 0);
+
+      group.add(head, torso, leftArm, rightArm, leftLeg, rightLeg, shadow, nameSprite);
+      group.userData = {
+        head, torso, leftArm, rightArm, leftLeg, rightLeg, nameSprite,
+        lastName: rp.name,
+        mountedBikeGroup: null,
+        mountedBikeKey: null
+      };
+      return group;
+    }
+
+    syncRemotePlayers(state, nowSec) {
+      if (!state.remotePlayers) return;
+      const activeIds = new Set();
+
+      for (const [id, rp] of state.remotePlayers.entries()) {
+        activeIds.add(id);
+
+        // Smooth interpolation toward latest server position
+        if (rp.targetX !== undefined) {
+          rp.x += (rp.targetX - rp.x) * 0.25;
+          rp.y += (rp.targetY - rp.y) * 0.25;
+          let diff = rp.targetAngle - rp.angle;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          rp.angle += diff * 0.25;
+        }
+
+        let mesh = this.remotePlayerMeshes.get(id);
+        if (!mesh) {
+          mesh = this.createRemotePlayerMesh(rp);
+          this.remotePlayerMeshes.set(id, mesh);
+          this.scene.add(mesh);
+        }
+
+        mesh.position.set(rp.x, 0, rp.y);
+        mesh.rotation.y = -rp.angle;
+
+        const ud = mesh.userData;
+        const bikeKey = rp.bikeType ? `${rp.bikeType}_${rp.bikeColor || ''}` : null;
+
+        if (rp.bikeType && typeof BIKE_TYPES !== 'undefined' && BIKE_TYPES[rp.bikeType]) {
+          if (ud.mountedBikeKey !== bikeKey || !ud.mountedBikeGroup) {
+            if (ud.mountedBikeGroup) mesh.remove(ud.mountedBikeGroup);
+            const stats = { ...BIKE_TYPES[rp.bikeType], color: rp.bikeColor || BIKE_TYPES[rp.bikeType].color };
+            ud.mountedBikeGroup = this.createBikeMesh(stats, false);
+            ud.mountedBikeKey = bikeKey;
+            mesh.add(ud.mountedBikeGroup);
+          }
+
+          ud.head.position.set(3.2, 29.5, 0);
+          ud.torso.position.set(1.2, 21, 0);
+          ud.torso.rotation.z = -0.36;
+          ud.leftArm.position.set(5.5, 21.5, -5.5);
+          ud.rightArm.position.set(5.5, 21.5, 5.5);
+          ud.leftArm.rotation.z = -1.05;
+          ud.rightArm.rotation.z = -1.05;
+          ud.leftLeg.position.set(0, 12.5, -3.2);
+          ud.rightLeg.position.set(0, 12.5, 3.2);
+          ud.leftLeg.rotation.z = -0.25;
+          ud.rightLeg.rotation.z = -0.25;
+
+          if (ud.mountedBikeGroup.userData.wheels) {
+            ud.mountedBikeGroup.userData.wheels.forEach(w => {
+              w.rotation.z -= Math.max(-0.35, Math.min(0.35, (rp.speed || 0) * 0.05));
+            });
+          }
+        } else {
+          if (ud.mountedBikeGroup) {
+            mesh.remove(ud.mountedBikeGroup);
+            ud.mountedBikeGroup = null;
+            ud.mountedBikeKey = null;
+          }
+          ud.head.position.set(0, 26, 0);
+          ud.torso.position.set(0, 17, 0);
+          ud.torso.rotation.z = 0;
+          ud.leftArm.position.set(0, 16, -6.5);
+          ud.rightArm.position.set(0, 16, 6.5);
+
+          const moving = Math.abs(rp.speed || 0) > 0.15;
+          const swing = moving ? Math.sin(nowSec * 12) * 0.6 : 0;
+          ud.leftArm.rotation.z = -swing * 0.7;
+          ud.rightArm.rotation.z = swing * 0.7;
+          ud.leftLeg.position.set(0, 7, -2.5);
+          ud.rightLeg.position.set(0, 7, 2.5);
+          ud.leftLeg.rotation.z = swing;
+          ud.rightLeg.rotation.z = -swing;
+        }
+      }
+
+      for (const [id, mesh] of this.remotePlayerMeshes.entries()) {
+        if (!activeIds.has(id)) {
+          this.scene.remove(mesh);
+          this.remotePlayerMeshes.delete(id);
+        }
+      }
+    }
+
     render(state) {
       if (!this.initialized || !state.player) return;
 
@@ -815,6 +943,7 @@
       this.syncBikes(state);
       this.syncPedestrians(state, nowSec);
       this.syncPolice(state, nowSec);
+      this.syncRemotePlayers(state, nowSec);
       this.syncPlayer(state.player, nowSec);
       this.syncParticles(state);
       this.updateCamera(state.player);

@@ -157,7 +157,12 @@ const state = {
   roads: [],
   alleys: [], // Narrow alleyways for bikes only
   racks: [],
-  particles: []
+  particles: [],
+
+  // Multiplayer
+  myPeerId: null,
+  remotePlayers: new Map(),
+  mpSocket: null
 };
 
 // Input
@@ -1637,6 +1642,16 @@ function drawMinimap() {
     });
   }
 
+  // Remote Multiplayer Players
+  if (state.remotePlayers && state.remotePlayers.size > 0) {
+    minimapCtx.fillStyle = '#ff80ab';
+    state.remotePlayers.forEach(rp => {
+      minimapCtx.beginPath();
+      minimapCtx.arc(rp.x * scale, rp.y * scale, 3.2, 0, Math.PI * 2);
+      minimapCtx.fill();
+    });
+  }
+
   // Player
   minimapCtx.fillStyle = '#ffea00';
   minimapCtx.beginPath();
@@ -1805,6 +1820,9 @@ window.addEventListener('keydown', e => {
   if (e.code === 'KeyQ') {
     if (state.player && state.player.currentBike) {
       window.soundEngine.playBell();
+      if (state.mpSocket && state.mpSocket.readyState === WebSocket.OPEN) {
+        state.mpSocket.send(JSON.stringify({ type: 'bell' }));
+      }
       showBanner('🔔 따르릉!', '보행자들이 깜짝 놀라 비킵니다.');
       state.pedestrians.forEach(p => {
         const d = Math.hypot(p.x - state.player.x, p.y - state.player.y);
@@ -2007,6 +2025,99 @@ function startGame() {
   showBanner('신림동 은신처에서 출발합니다!', '자전거를 5분간 사수하여 베가스 슬롯 자금 +₩1,000,000을 획득하세요!');
 }
 
+function initMultiplayer() {
+  if (!location.host || location.protocol === 'file:') return;
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  const wsUrl = `${proto}://${location.host}/ws`;
+
+  let sendTimer = null;
+
+  function connect() {
+    const ws = new WebSocket(wsUrl);
+    state.mpSocket = ws;
+
+    ws.onopen = () => {
+      if (sendTimer) clearInterval(sendTimer);
+      sendTimer = setInterval(() => {
+        if (ws.readyState !== WebSocket.OPEN || !state.player) return;
+        const bike = state.player.currentBike;
+        ws.send(JSON.stringify({
+          type: 'state',
+          name: state.userName,
+          x: Math.round(state.player.x * 10) / 10,
+          y: Math.round(state.player.y * 10) / 10,
+          angle: Math.round(state.player.angle * 1000) / 1000,
+          speed: Math.round(state.player.speed * 100) / 100,
+          bikeType: bike ? bike.typeKey : null,
+          bikeColor: bike ? bike.stats.color : null,
+          wantedLevel: state.wantedLevel
+        }));
+      }, 50);
+    };
+
+    ws.onmessage = (ev) => {
+      let msg;
+      try {
+        msg = JSON.parse(ev.data);
+      } catch {
+        return;
+      }
+
+      if (msg.type === 'welcome') {
+        state.myPeerId = msg.id;
+        state.remotePlayers.clear();
+        (msg.players || []).forEach(p => {
+          if (p.id !== state.myPeerId) state.remotePlayers.set(p.id, p);
+        });
+      } else if (msg.type === 'snapshot') {
+        const seen = new Set();
+        (msg.players || []).forEach(p => {
+          if (p.id === state.myPeerId) return;
+          seen.add(p.id);
+          const existing = state.remotePlayers.get(p.id);
+          if (existing) {
+            existing.targetX = p.x;
+            existing.targetY = p.y;
+            existing.targetAngle = p.angle;
+            existing.speed = p.speed;
+            existing.name = p.name;
+            existing.bikeType = p.bikeType;
+            existing.bikeColor = p.bikeColor;
+            existing.wantedLevel = p.wantedLevel;
+          } else {
+            state.remotePlayers.set(p.id, {
+              ...p,
+              targetX: p.x,
+              targetY: p.y,
+              targetAngle: p.angle
+            });
+          }
+        });
+        for (const id of state.remotePlayers.keys()) {
+          if (!seen.has(id)) state.remotePlayers.delete(id);
+        }
+      } else if (msg.type === 'leave') {
+        state.remotePlayers.delete(msg.id);
+      } else if (msg.type === 'bell' && state.player) {
+        const d = Math.hypot((msg.x || 0) - state.player.x, (msg.y || 0) - state.player.y);
+        if (d < 450 && window.soundEngine) {
+          window.soundEngine.playBell();
+        }
+      }
+    };
+
+    ws.onclose = () => {
+      if (sendTimer) {
+        clearInterval(sendTimer);
+        sendTimer = null;
+      }
+      setTimeout(connect, 3000);
+    };
+  }
+
+  connect();
+}
+
 // Initial Setup
 initAuthAndBalance();
 initMap();
@@ -2020,4 +2131,5 @@ resizeCanvas();
 // 고정 시작 스폰: 신림동 비밀 은신처 (1200, 1200)
 state.player = new Player(FIXED_SPAWNS.START_SAFEHOUSE.x, FIXED_SPAWNS.START_SAFEHOUSE.y);
 updateWantedStarsUI();
+initMultiplayer();
 requestAnimationFrame(gameLoop);
