@@ -694,13 +694,11 @@
         ud.leftArm.rotation.z = -1.05;
         ud.rightArm.rotation.z = -1.05;
 
-        // Circular pedaling leg motion (opposite phases for left & right)
-        const lPhase = this.pedalPhase;
-        const rPhase = this.pedalPhase + Math.PI;
-        ud.leftLeg.position.set(Math.cos(lPhase) * 3.0, 12.2 + Math.sin(lPhase) * 2.8, -3.2);
-        ud.rightLeg.position.set(Math.cos(rPhase) * 3.0, 12.2 + Math.sin(rPhase) * 2.8, 3.2);
-        ud.leftLeg.rotation.z = -0.25 + Math.cos(lPhase) * 0.45;
-        ud.rightLeg.rotation.z = -0.25 + Math.cos(rPhase) * 0.45;
+        // Fixed riding leg pose (no leg movement)
+        ud.leftLeg.position.set(0, 12.5, -3.2);
+        ud.rightLeg.position.set(0, 12.5, 3.2);
+        ud.leftLeg.rotation.z = -0.25;
+        ud.rightLeg.rotation.z = -0.25;
 
         // Spin wheels (visible via spoke bars)
         if (ud.mountedBikeGroup.userData.wheels) {
